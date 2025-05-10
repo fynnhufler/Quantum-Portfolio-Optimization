@@ -21,9 +21,9 @@ else:
     solver_params = {}
 
 
-import main
+import old_main
 
-result = main.run(data, solver_params, extra_arguments)
+result = old_main.run(data, solver_params, extra_arguments)
 
 print(result)
 
