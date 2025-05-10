@@ -1,20 +1,27 @@
-from __future__ import annotations
+from __future__ import annotations  # For forward compatibility with type hints
 from typing import Dict, Any, List
 from collections import defaultdict
 import copy
 import warnings
-import pandas as pd
-from sklearn.linear_model import LinearRegression
-import numpy as np
-import matplotlib.pyplot as plt
 import json
 import random
 
-WINDOW_DAYS = 60               # ≈ two calendar months
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+import seaborn as sns
+from sklearn.linear_model import LinearRegression
+
+from qiskit_aer import Aer
+from qiskit_optimization import QuadraticProgram
+from qiskit_optimization.algorithms import MinimumEigenOptimizer
+from qiskit.providers.aer import AerSimulator
+
+WINDOW_DAYS = 120               # ≈ two calendar months
 CVAR_LEVEL = 0.95              # 95 % one‑sided VaR (historic)
 PER_INDUSTRY = 5               # top N per industry in preselection
 FINAL_MAX = 30                 # cap on final portfolio size
-CORR_THRESHOLD = 0.7           # max |ρ| between selected assets
+CORR_THRESHOLD = 0.8           # max |ρ| between selected assets
 
 # -----------------------------------------------------------------------------
 # Helpers
@@ -73,7 +80,7 @@ def _latest_window(df: pd.DataFrame, evaluation_date: str | pd.Timestamp, n_days
 
 def _daily_returns(prices: pd.DataFrame) -> pd.DataFrame:
     """bfill to handle gaps then pct_change."""
-    return prices.bfill().pct_change().dropna(how="all")
+    return prices.bfill().pct_change(fill_method=None).dropna(how="all")
 
 # -----------------------------------------------------------------------------
 # Metrics
@@ -100,7 +107,7 @@ def _downside_volatility(r: pd.Series) -> float:
         return 0.0
     return negative_returns.std(ddof=0)
 
-def _momentum(prices: pd.Series, window: int = 20) -> float:
+def _momentum(prices: pd.Series, window: int = 10) -> float:
     if len(prices) < window:
         return float("-inf")
     return prices.iloc[-1] / prices.iloc[-window] - 1
@@ -125,13 +132,14 @@ def _trend_r2(prices: pd.Series) -> float:
 # Pre‑selection: top N per industry
 # -----------------------------------------------------------------------------
 
-def _preselect(returns: pd.DataFrame, assets_meta: Dict[str, dict], prices: pd.DataFrame) -> List[str]:
-    scores = []  # list[tuple(ticker, industry, GOODNESS_score)]
+def _preselect(returns: pd.DataFrame, assets_meta: Dict[str, dict], prices: pd.DataFrame) -> Dict[str, float]:
+    raw_scores = {}  # Dictionary to store raw scores for each asset
+    scores = []  # List to store selected assets for preselection
 
     # Ensure we have at least some data
     if returns.empty or prices.empty:
         warnings.warn("Empty returns or prices DataFrame in _preselect")
-        return []
+        return {}, []
 
     for tkr in returns.columns:
         r = returns[tkr].dropna()
@@ -158,7 +166,6 @@ def _preselect(returns: pd.DataFrame, assets_meta: Dict[str, dict], prices: pd.D
             downside_vol = _downside_volatility(r)
 
             # Combined score: higher = better
-            # Can be found using XGBoost or similar in a more sophisticated version
             raw_score = (
                 + 0.30 * sharpe
                 - 0.20 * cvar
@@ -169,14 +176,15 @@ def _preselect(returns: pd.DataFrame, assets_meta: Dict[str, dict], prices: pd.D
             )
 
             industry = assets_meta.get(tkr, {}).get("industry", "Unknown")
-            scores.append((tkr, industry, -raw_score, sharpe, cvar))  # -Score, da Sortierung auf "niedrig ist besser"
+            raw_scores[tkr] = raw_score
+            scores.append((tkr, industry, -raw_score, sharpe, cvar))  # -Score, since sorting is based on "lower is better"
         except Exception as e:
             warnings.warn(f"Error calculating scores for {tkr}: {e}")
             continue
 
     # If no scores calculated, return empty list
     if not scores:
-        return []
+        return raw_scores, []
 
     # Collect best PER_INDUSTRY per industry
     per_industry: dict[str, List[tuple]] = defaultdict(list)
@@ -189,7 +197,7 @@ def _preselect(returns: pd.DataFrame, assets_meta: Dict[str, dict], prices: pd.D
         top = [tkr for tkr, *_ in rows_sorted[:PER_INDUSTRY]]
         selected.extend(top)
 
-    return selected
+    return raw_scores, selected
 
 # -----------------------------------------------------------------------------
 # Final selection: maximise diversification + return
@@ -255,11 +263,57 @@ def _diversified_pick(returns: pd.DataFrame, candidates: List[str], max_assets: 
 # Quantum Weight Model
 # -----------------------------------------------------------------------------
 #TO BE REPLACED
+"""
 def quantum_optimise(num_sectors: int = 11) -> Dict[str, float]:
-    """A simple placeholder for a quantum optimizer that returns equal weights for each sector."""
+    #A simple placeholder for a quantum optimizer that returns equal weights for each sector.
     weight = 1 / num_sectors
     sectors = [f"Sector {i+1}" for i in range(num_sectors)]  # Example sector names
     return {sector: weight for sector in sectors}
+"""
+def quantum_optimise(prices: pd.DataFrame, returns: pd.DataFrame, candidates: List[str], max_assets: int) -> Dict[str, float]:
+    """Quantum optimization for portfolio weights."""
+    
+    # Step 1: Construct the QUBO matrix
+    n_assets = len(candidates)
+    
+    # Create a Quadratic Program
+    qp = QuadraticProgram()
+
+    # Add binary variables (0 or 1) for each asset
+    for i in range(n_assets):
+        qp.binary_var(name=candidates[i])
+    
+    # Objective function: Maximize returns while minimizing risk
+    # We'll create a simple quadratic function for this example
+    linear = {}
+    quadratic = {}
+    
+    # Use mean returns as the linear coefficients (for simplicity)
+    for i, tkr in enumerate(candidates):
+        linear[candidates[i]] = np.mean(returns[tkr])
+    
+    # Simplify the quadratic coefficients for correlation minimization
+    for i, tkr_i in enumerate(candidates):
+        for j, tkr_j in enumerate(candidates):
+            if i != j:
+                # Penalty for correlation
+                quadratic[(candidates[i], candidates[j])] = 0.1 * np.corrcoef(returns[tkr_i], returns[tkr_j])[0, 1]
+    
+    # Set the objective function
+    qp.minimize(linear=linear, quadratic=quadratic)
+    
+    # Step 2: Solve the problem using a quantum simulator (AerSimulator)
+    simulator = AerSimulator()
+    optimizer = MinimumEigenOptimizer(simulator)
+    result = optimizer.solve(qp)
+
+    # Step 3: Convert the results back to portfolio weights
+    weights = {}
+    for i, tkr in enumerate(candidates):
+        if result.x[i] == 1:
+            weights[tkr] = 1 / max_assets  # Equal weight for selected assets
+    
+    return weights
 
 # -----------------------------------------------------------------------------
 # Main optimization function, now calling quantum optimizer if needed
@@ -277,13 +331,12 @@ def _optimise(assets: Dict[str, dict], evaluation_date: str | pd.Timestamp, num_
         window_prices = _latest_window(prices, evaluation_date, WINDOW_DAYS)
         returns = _daily_returns(window_prices)
         
-        # Ensure we have enough return data to work with
-        if returns.empty or returns.shape[0] < 10:  # Need minimum data points
+        if returns.empty or returns.shape[0] < 10:  
             warnings.warn(f"Insufficient return data before {evaluation_date}; returning empty portfolio.")
             return {}
 
-        # Step 1: Industry preselection
-        candidates = _preselect(returns, assets, window_prices)
+        # Step 1: Industry preselection with raw scores
+        raw_scores, candidates = _preselect(returns, assets, window_prices)
         if not candidates:
             warnings.warn("No candidates after preselection; returning empty portfolio.")
             return {}
@@ -296,21 +349,102 @@ def _optimise(assets: Dict[str, dict], evaluation_date: str | pd.Timestamp, num_
             warnings.warn("No assets chosen after diversification; returning empty portfolio.")
             return {}
 
-        if use_quantum:
-            # Step 3: Use quantum optimizer to allocate weights across sectors (placeholder)
-            # For now, we'll just do equal weights since quantum_optimise is just a placeholder
-            weight = 1 / len(chosen)
-            weights = {tkr: weight for tkr in chosen}
+        # Step 3: Filter the raw_scores to only include the chosen assets
+        chosen_raw_scores = {tkr: raw_scores[tkr] for tkr in chosen if tkr in raw_scores}
+
+        # If no chosen assets have valid raw scores, return empty
+        if not chosen_raw_scores:
+            warnings.warn("No valid raw scores for chosen assets; returning empty portfolio.")
+            return {}
+
+        # Step 4: Normalize the raw scores to use as weights (classical method)
+        if not use_quantum:
+            min_score = min(chosen_raw_scores.values())
+            score_range = max(chosen_raw_scores.values()) - min_score
+
+            if score_range == 0:  # If all scores are the same, use equal weights
+                weight = 1 / len(chosen)
+                weights = {tkr: weight for tkr in chosen}
+            else:
+                normalized_scores = {tkr: (score - min_score) / score_range for tkr, score in chosen_raw_scores.items()}
+                total_score = sum(normalized_scores.values())
+                weights = {tkr: score / total_score for tkr, score in normalized_scores.items()}
+
         else:
-            # Step 3: Compute weights for the final selection using classical method
-            weight = 1 / len(chosen) if chosen else 0
-            weights = {tkr: weight for tkr in chosen}
+            # Step 5: Use quantum optimization if enabled
+            weights = quantum_optimise(prices, returns, chosen, max_final)
+
+        # Output the calculated weights
+        print("Calculated Portfolio Weights:")
+        for tkr, weight in weights.items():
+            print(f"{tkr}: {weight:.4f}")
 
         return weights
         
     except Exception as e:
         warnings.warn(f"Error in optimization process: {e}; returning empty portfolio.")
         return {}
+"""
+def _optimise(assets: Dict[str, dict], evaluation_date: str | pd.Timestamp, num_assets_cap: int, use_quantum: bool = False) -> Dict[str, float]:
+    try:
+        prices = _build_price_df(assets)
+        
+        # Ensure we have enough price data before evaluation_date
+        if prices.empty or prices.index.max() < pd.Timestamp(evaluation_date) - pd.Timedelta(days=WINDOW_DAYS):
+            warnings.warn(f"Insufficient price data before {evaluation_date}; returning empty portfolio.")
+            return {}
+            
+        window_prices = _latest_window(prices, evaluation_date, WINDOW_DAYS)
+        returns = _daily_returns(window_prices)
+        
+        if returns.empty or returns.shape[0] < 10:  
+            warnings.warn(f"Insufficient return data before {evaluation_date}; returning empty portfolio.")
+            return {}
+
+        # Step 1: Industry preselection with raw scores
+        raw_scores, candidates = _preselect(returns, assets, window_prices)
+        if not candidates:
+            warnings.warn("No candidates after preselection; returning empty portfolio.")
+            return {}
+
+        # Step 2: Diversified pick
+        max_final = min(num_assets_cap, FINAL_MAX)
+        chosen = _diversified_pick(returns, candidates, max_final)
+        
+        if not chosen:
+            warnings.warn("No assets chosen after diversification; returning empty portfolio.")
+            return {}
+
+        # Step 3: Filter the raw_scores to only include the chosen assets
+        chosen_raw_scores = {tkr: raw_scores[tkr] for tkr in chosen if tkr in raw_scores}
+
+        # If no chosen assets have valid raw scores, return empty
+        if not chosen_raw_scores:
+            warnings.warn("No valid raw scores for chosen assets; returning empty portfolio.")
+            return {}
+
+        # Normalize the raw scores to use as weights
+        min_score = min(chosen_raw_scores.values())
+        score_range = max(chosen_raw_scores.values()) - min_score
+
+        if score_range == 0:  # If all scores are the same, use equal weights
+            weight = 1 / len(chosen)
+            weights = {tkr: weight for tkr in chosen}
+        else:
+            normalized_scores = {tkr: (score - min_score) / score_range for tkr, score in chosen_raw_scores.items()}
+            total_score = sum(normalized_scores.values())
+            weights = {tkr: score / total_score for tkr, score in normalized_scores.items()}
+
+        print("Calculated Portfolio Weights:")
+        for tkr, weight in weights.items():
+            print(f"{tkr}: {weight:.4f}")
+
+        return weights
+        
+    except Exception as e:
+        warnings.warn(f"Error in optimization process: {e}; returning empty portfolio.")
+        return {}
+"""
 
 # ---- Public API – entry point ----
 def run(input_data: Dict[str, Any], solver_params: Dict[str, Any] | None = None, extra_arguments: Dict[str, Any] | None = None) -> Dict[str, Any]:
@@ -343,7 +477,16 @@ def run(input_data: Dict[str, Any], solver_params: Dict[str, Any] | None = None,
     try:
         # Calculate weights using the optimization function
         weights = _optimise(assets, evaluation_date, num_assets_cap, use_quantum)
+
+        # Prepare data for plotting
+        prices = _build_price_df(assets)
+        returns = _daily_returns(prices)
         
+        #selected_assets = list(weights.keys())
+        #if len(selected_assets) > 0:
+            #plot_selected_assets(prices, returns, selected_assets)
+
+
         return {
             "selected_assets_weights": weights,
             "num_selected_assets": len(weights),
@@ -358,25 +501,101 @@ def run(input_data: Dict[str, Any], solver_params: Dict[str, Any] | None = None,
             "num_selected_assets": 0,
         }
 
-# Only run when script is executed directly, not when imported as a module
+import seaborn as sns
+
+def plot_selected_assets(prices: pd.DataFrame, returns: pd.DataFrame, selected_assets: List[str]):
+    """Plot various visualizations for selected assets."""
+    
+    # 1. Price History of Selected Stocks
+    plt.figure(figsize=(10, 6))
+    for tkr in selected_assets:
+        if tkr in prices.columns:
+            plt.plot(prices[tkr], label=tkr)
+    plt.title("Price History of Selected Stocks")
+    plt.xlabel("Date")
+    plt.ylabel("Price")
+    plt.legend()
+    plt.grid(True)
+    plt.show()
+
+    # 2. Daily Returns Distribution for Selected Assets
+    plt.figure(figsize=(10, 6))
+    for tkr in selected_assets:
+        if tkr in returns.columns:
+            sns.histplot(returns[tkr], kde=True, label=tkr, element="step", stat="density")
+    plt.title("Daily Returns Distribution for Selected Stocks")
+    plt.xlabel("Daily Return")
+    plt.ylabel("Density")
+    plt.legend()
+    plt.grid(True)
+    plt.show()
+
+    # 3. Correlation Heatmap of Selected Assets
+    corr = returns[selected_assets].corr()
+    plt.figure(figsize=(12, 8))
+    sns.heatmap(corr, annot=True, cmap="coolwarm", vmin=-1, vmax=1)
+    plt.title("Correlation Heatmap of Selected Stocks")
+    plt.show()
+
+    # 4. Cumulative Return Comparison of Selected Assets
+    plt.figure(figsize=(10, 6))
+    for tkr in selected_assets:
+        if tkr in prices.columns:
+            cumulative_return = (prices[tkr] / prices[tkr].iloc[0]) - 1
+            plt.plot(cumulative_return, label=tkr)
+    plt.title("Cumulative Return Comparison")
+    plt.xlabel("Date")
+    plt.ylabel("Cumulative Return")
+    plt.legend()
+    plt.grid(True)
+    plt.show()
+
+    # 5. Momentum vs Sharpe Ratio Plot
+    momentum_values = []
+    sharpe_ratios = []
+    for tkr in selected_assets:
+        if tkr in prices.columns:
+            momentum_values.append(_momentum(prices[tkr]))
+            sharpe_ratios.append(_sharpe(returns[tkr]))
+    
+    plt.figure(figsize=(10, 6))
+    plt.scatter(momentum_values, sharpe_ratios, label="Stocks", c="blue")
+    plt.title("Momentum vs Sharpe Ratio for Selected Stocks")
+    plt.xlabel("Momentum (20-day)")
+    plt.ylabel("Sharpe Ratio")
+    plt.grid(True)
+    plt.show()
+
+
+
 if __name__ == "__main__":
-    # Example usage for testing purposes
     try:
+        # Load input data (from your input file or any other source)
         with open("input.json", "r") as f:
             data = json.load(f)
             input_data = data["data"]
             
-            # For direct testing, we need to manually set evaluation_date
-            # since it's normally added by main.py
+            # Set evaluation_date for testing purposes (if not already set)
             if "from" in input_data:
                 input_data["evaluation_date"] = input_data["from"]
                 print(f"Setting evaluation_date to {input_data['evaluation_date']} for testing")
             
+            # Call the run function to get the result
             result = run(input_data)
+            
+            # Use the result now that it is properly defined
             print(f"Selected {len(result['selected_assets_weights'])} assets")
             
-            # Display results
+            # Extract the selected assets and their weights
             for asset, weight in result["selected_assets_weights"].items():
                 print(f"{asset}: {weight:.4f}")
+            
+            # If needed, visualize the results
+            selected_assets = list(result['selected_assets_weights'].keys())
+            #if len(selected_assets) > 0:
+            #    prices = _build_price_df(input_data["assets"])
+            #    returns = _daily_returns(prices)
+            #    plot_selected_assets(prices, returns, selected_assets)
+                
     except Exception as e:
         print(f"Error during execution: {e}")
