@@ -1,4 +1,4 @@
-import old_portfolio
+import portfolio
 import copy
 import pandas as pd
 def run(input_data,solver_params,extra_arguments):
@@ -20,7 +20,7 @@ def run(input_data,solver_params,extra_arguments):
             assets_[asset]['history']={x:assets_[asset]['history'][x] for x in assets_[asset]['history'] if x<t}
         d['assets']=assets_
         d['evaluation_date']=t
-        r=old_portfolio.run(d)['selected_assets_weights']
+        r=portfolio.run(d)['selected_assets_weights']
         gain=0
         for asset in r:
             gain=gain+(df[asset][t]*r[asset])

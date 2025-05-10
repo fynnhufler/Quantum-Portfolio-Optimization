@@ -38,10 +38,19 @@ def _build_price_df(assets: Dict[str, dict]) -> pd.DataFrame:
 
 def _latest_window(df: pd.DataFrame, evaluation_date: str | pd.Timestamp, n_days: int) -> pd.DataFrame:
     """Slice the DataFrame to last *n_days* prior to `evaluation_date`."""
-    # Make sure index is datetime and evaluation_date is a Timestamp
+    # Ensure index is datetime and evaluation_date is a Timestamp
     df.index = pd.to_datetime(df.index)
-    eval_ts = pd.to_datetime(evaluation_date)
-    
+
+    # Convert evaluation_date to Timestamp if it is a string
+    if isinstance(evaluation_date, str):
+        eval_ts = pd.to_datetime(evaluation_date)
+    else:
+        eval_ts = evaluation_date  # Already a Timestamp
+
+    # Ensure eval_ts is a Timestamp
+    if not isinstance(eval_ts, pd.Timestamp):
+        raise ValueError(f"Expected evaluation_date to be a Timestamp or a string that can be converted to Timestamp, but got {type(eval_ts)}.")
+
     # Filter data before evaluation date
     df_before = df[df.index < eval_ts]
     
