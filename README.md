@@ -78,7 +78,7 @@ This module integrates a quantum algorithm using the Variational Quantum Eigenso
 
 This tutorial shows how to solve the following mean-variance portfolio optimization problem for $n$ assets:
 
-$x^* = \underset{x \in \{0,1\}^n}{\text{argmin}}\left( x^T \Sigma x - q \mu^T x \right) \quad \text{s.t.} \quad \sum_i x_i = B$
+$x^* = \underset{x \in \{0,1\}^n}{\text{argmin}}\left( q x^T \Sigma x - \mu^T x \right) \quad \text{s.t.} \quad \sum_i x_i = B$
 
 where we use the following notation:
 
