@@ -409,67 +409,6 @@ def _optimise(assets: Dict[str, dict], evaluation_date: str | pd.Timestamp, num_
     except Exception as e:
         warnings.warn(f"Error in optimization process: {e}; returning empty portfolio.")
         return {}
-"""
-def _optimise(assets: Dict[str, dict], evaluation_date: str | pd.Timestamp, num_assets_cap: int, use_quantum: bool = False) -> Dict[str, float]:
-    try:
-        prices = _build_price_df(assets)
-        
-        # Ensure we have enough price data before evaluation_date
-        if prices.empty or prices.index.max() < pd.Timestamp(evaluation_date) - pd.Timedelta(days=WINDOW_DAYS):
-            warnings.warn(f"Insufficient price data before {evaluation_date}; returning empty portfolio.")
-            return {}
-            
-        window_prices = _latest_window(prices, evaluation_date, WINDOW_DAYS)
-        returns = _daily_returns(window_prices)
-        
-        if returns.empty or returns.shape[0] < 10:  
-            warnings.warn(f"Insufficient return data before {evaluation_date}; returning empty portfolio.")
-            return {}
-
-        # Step 1: Industry preselection with raw scores
-        raw_scores, candidates = _preselect(returns, assets, window_prices)
-        if not candidates:
-            warnings.warn("No candidates after preselection; returning empty portfolio.")
-            return {}
-
-        # Step 2: Diversified pick
-        max_final = min(num_assets_cap, FINAL_MAX)
-        chosen = _diversified_pick(returns, candidates, max_final)
-        
-        if not chosen:
-            warnings.warn("No assets chosen after diversification; returning empty portfolio.")
-            return {}
-
-        # Step 3: Filter the raw_scores to only include the chosen assets
-        chosen_raw_scores = {tkr: raw_scores[tkr] for tkr in chosen if tkr in raw_scores}
-
-        # If no chosen assets have valid raw scores, return empty
-        if not chosen_raw_scores:
-            warnings.warn("No valid raw scores for chosen assets; returning empty portfolio.")
-            return {}
-
-        # Normalize the raw scores to use as weights
-        min_score = min(chosen_raw_scores.values())
-        score_range = max(chosen_raw_scores.values()) - min_score
-
-        if score_range == 0:  # If all scores are the same, use equal weights
-            weight = 1 / len(chosen)
-            weights = {tkr: weight for tkr in chosen}
-        else:
-            normalized_scores = {tkr: (score - min_score) / score_range for tkr, score in chosen_raw_scores.items()}
-            total_score = sum(normalized_scores.values())
-            weights = {tkr: score / total_score for tkr, score in normalized_scores.items()}
-
-        print("Calculated Portfolio Weights:")
-        for tkr, weight in weights.items():
-            print(f"{tkr}: {weight:.4f}")
-
-        return weights
-        
-    except Exception as e:
-        warnings.warn(f"Error in optimization process: {e}; returning empty portfolio.")
-        return {}
-"""
 
 # ---- Public API – entry point ----
 def run(input_data: Dict[str, Any], solver_params: Dict[str, Any] | None = None, extra_arguments: Dict[str, Any] | None = None) -> Dict[str, Any]:
@@ -614,13 +553,6 @@ if __name__ == "__main__":
             # Extract the selected assets and their weights
             for asset, weight in result["selected_assets_weights"].items():
                 print(f"{asset}: {weight:.4f}")
-            
-            # If needed, visualize the results
-            selected_assets = list(result['selected_assets_weights'].keys())
-            #if len(selected_assets) > 0:
-            #    prices = _build_price_df(input_data["assets"])
-            #    returns = _daily_returns(prices)
-            #    plot_selected_assets(prices, returns, selected_assets)
                 
     except Exception as e:
         print(f"Error during execution: {e}")
