@@ -5,6 +5,7 @@ import copy
 import warnings
 import json
 import random
+import joblib
 
 import numpy as np
 import pandas as pd
@@ -81,6 +82,12 @@ def _latest_window(df: pd.DataFrame, evaluation_date: str | pd.Timestamp, n_days
 def _daily_returns(prices: pd.DataFrame) -> pd.DataFrame:
     """bfill to handle gaps then pct_change."""
     return prices.bfill().pct_change(fill_method=None).dropna(how="all")
+
+def load_model(model_path='trained_model.joblib'):
+    """Load the pre-trained model."""
+    model = joblib.load(model_path)
+    #print("Model loaded successfully!")
+    return model
 
 # -----------------------------------------------------------------------------
 # Metrics
@@ -164,7 +171,7 @@ def _preselect(returns: pd.DataFrame, assets_meta: Dict[str, dict], prices: pd.D
             max_dd = _max_drawdown(p)
             trend_r2 = _trend_r2(p)
             downside_vol = _downside_volatility(r)
-
+            """
             # Combined score: higher = better
             raw_score = (
                 + 0.30 * sharpe
@@ -174,6 +181,11 @@ def _preselect(returns: pd.DataFrame, assets_meta: Dict[str, dict], prices: pd.D
                 + 0.15 * trend_r2
                 - 0.10 * downside_vol
             )
+            """
+            model = load_model()
+            #returns the expected return 
+            raw_score = model.predict(np.array([[sharpe, cvar, downside_vol, momentum, abs(max_dd), trend_r2]]))
+            print("raw_score = ", raw_score)
 
             industry = assets_meta.get(tkr, {}).get("industry", "Unknown")
             raw_scores[tkr] = raw_score
