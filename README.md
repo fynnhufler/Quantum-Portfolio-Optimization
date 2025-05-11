@@ -94,7 +94,7 @@ The equality constraint $\sum_i x_i = B$ is mapped to a penalty term $P(\sum_i x
 ### How the Selector Works
 
 1. **Input**: The selector receives expected returns $\mu$, covariances $\Sigma$, and a maximum budget (number of assets to include).
-2. **Problem Formulation**: The selection problem is cast as a Quadratic Program (QP) with binary decision variables (0 or 1 for each asset) and a constraint that the total number of selected assets does not exceed the budget.
+2. **Problem Formulation**: The selection problem is cast as a Quadratic Program (QP) with binary decision variables (0 or 1 for each asset) and a constraint that the total number of selected assets must equal the budget.
 3. **Quantum Encoding**: The QP is translated into an Ising Hamiltonian, which is then solved using VQE. The circuit used is a `TwoLocal` ansatz with Ry rotations and CZ entanglement.
 4. **Optimization**: The optimizer (COBYLA) runs in the classical loop, adjusting parameters of the quantum circuit to minimize the expected energy.
 5. **Measurement Interpretation**: The best solution `result.x` is a binary vector indicating which assets are selected (1) or not (0).
@@ -121,7 +121,6 @@ The quantum selector returns the binary vector `result.x` as `{ticker: 0 or 1}`.
 * Classical: Robust at proportional allocation based on continuous metrics.
 
 Together, they yield a hybrid method that is both expressive and computationally feasible.
-
 
 ---
 
@@ -218,3 +217,4 @@ yfinance==0.2.59
 ## Conclusion
 
 This sophisticated pipeline integrates classical finance, machine learning predictions, and quantum computing optimization to systematically construct portfolios that aim for enhanced risk-adjusted returns and strategic diversification.
+
