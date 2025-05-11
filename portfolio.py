@@ -188,8 +188,10 @@ def _preselect(returns: pd.DataFrame, assets_meta: Dict[str, dict], prices: pd.D
             print("raw_score = ", raw_score)
 
             industry = assets_meta.get(tkr, {}).get("industry", "Unknown")
-            raw_scores[tkr] = raw_score
-            scores.append((tkr, industry, -raw_score, sharpe, cvar))  # -Score, since sorting is based on "lower is better"
+            scalar_score = float(np.squeeze(raw_score))
+            raw_scores[tkr] = scalar_score
+            scores.append((tkr, industry, -scalar_score, sharpe, cvar)) # -Score, since sorting is based on "lower is better"
+            
         except Exception as e:
             warnings.warn(f"Error calculating scores for {tkr}: {e}")
             continue
@@ -282,9 +284,10 @@ def quantum_optimise(num_sectors: int = 11) -> Dict[str, float]:
     sectors = [f"Sector {i+1}" for i in range(num_sectors)]  # Example sector names
     return {sector: weight for sector in sectors}
 """
+"""
 def quantum_optimise(prices: pd.DataFrame, returns: pd.DataFrame, candidates: List[str], max_assets: int) -> Dict[str, float]:
-    """Quantum optimization for portfolio weights using VQE 
-    (statt QAOA, da es Kompatibilitätsprobleme gibt)."""
+    #Quantum optimization for portfolio weights using VQE 
+    #(statt QAOA, da es Kompatibilitätsprobleme gibt).
     
     # Step 1: Construct the QUBO matrix
     n_assets = len(candidates)
@@ -351,7 +354,35 @@ def quantum_optimise(prices: pd.DataFrame, returns: pd.DataFrame, candidates: Li
     # Equal weighting for selected assets
     weights = {tkr: 1/num_selected for tkr in selected_assets}
     return weights
+"""
+def quantum_optimise_vqe(returns: pd.DataFrame,
+                         candidates: list[str],
+                         max_assets: int,
+                         risk_aversion: float = 0.5,
+                         bit_precision: int = 4):
+    μ = returns[candidates].mean().values
+    Σ = returns[candidates].cov().values
 
+    # 1) Problem in Qiskit‑Finance gießen
+    app = PortfolioOptimization(expected_returns=μ,
+                                covariances=Σ,
+                                risk_factor=risk_aversion,
+                                budget=max_assets,
+                                bounds=[(0, 2**bit_precision-1)]*len(candidates))  # diskrete Gewichte
+    qp = app.to_quadratic_program()
+
+    # 2) Variational Solver (Simulator)
+    ansatz = RealAmplitudes(num_qubits=qp.get_num_binary_vars(), reps=2)
+    vqe = VQE(ansatz=ansatz,
+              optimizer=SPSA(maxiter=250),
+              estimator=Estimator())          # oder Sampler() für SamplingVQE
+    meo = MinimumEigenOptimizer(vqe)
+
+    result = meo.solve(qp)
+    raw_weights = app.interpret(result)       # Diskrete Einheiten (0…2^k‑1)
+    weights = raw_weights / raw_weights.sum() # Normieren auf 1
+
+    return dict(zip(candidates, weights))
 # -----------------------------------------------------------------------------
 # Main optimization function, now calling quantum optimizer if needed
 # -----------------------------------------------------------------------------
@@ -360,11 +391,11 @@ def _optimise(assets: Dict[str, dict], evaluation_date: str | pd.Timestamp, num_
     try:
         prices = _build_price_df(assets)
         
-        # Ensure we have enough price data before evaluation_date
+        # Ensure sufficient price data
         if prices.empty or prices.index.max() < pd.Timestamp(evaluation_date) - pd.Timedelta(days=WINDOW_DAYS):
             warnings.warn(f"Insufficient price data before {evaluation_date}; returning empty portfolio.")
             return {}
-            
+        
         window_prices = _latest_window(prices, evaluation_date, WINDOW_DAYS)
         returns = _daily_returns(window_prices)
         
@@ -372,13 +403,11 @@ def _optimise(assets: Dict[str, dict], evaluation_date: str | pd.Timestamp, num_
             warnings.warn(f"Insufficient return data before {evaluation_date}; returning empty portfolio.")
             return {}
 
-        # Step 1: Industry preselection with raw scores
         raw_scores, candidates = _preselect(returns, assets, window_prices)
         if not candidates:
             warnings.warn("No candidates after preselection; returning empty portfolio.")
             return {}
 
-        # Step 2: Diversified pick
         max_final = min(num_assets_cap, FINAL_MAX)
         chosen = _diversified_pick(returns, candidates, max_final)
         
@@ -386,20 +415,17 @@ def _optimise(assets: Dict[str, dict], evaluation_date: str | pd.Timestamp, num_
             warnings.warn("No assets chosen after diversification; returning empty portfolio.")
             return {}
 
-        # Step 3: Filter the raw_scores to only include the chosen assets
         chosen_raw_scores = {tkr: raw_scores[tkr] for tkr in chosen if tkr in raw_scores}
 
-        # If no chosen assets have valid raw scores, return empty
         if not chosen_raw_scores:
             warnings.warn("No valid raw scores for chosen assets; returning empty portfolio.")
             return {}
 
-        # Step 4: Normalize the raw scores to use as weights (classical method)
         if not use_quantum:
             min_score = min(chosen_raw_scores.values())
             score_range = max(chosen_raw_scores.values()) - min_score
 
-            if score_range == 0:  # If all scores are the same, use equal weights
+            if score_range == 0:
                 weight = 1 / len(chosen)
                 weights = {tkr: weight for tkr in chosen}
             else:
@@ -408,16 +434,28 @@ def _optimise(assets: Dict[str, dict], evaluation_date: str | pd.Timestamp, num_
                 weights = {tkr: score / total_score for tkr, score in normalized_scores.items()}
 
         else:
-            # Step 5: Use quantum optimization if enabled
-            weights = quantum_optimise(prices, returns, chosen, max_final)
+            quantum_weights = quantum_optimise_vqe(returns, chosen, max_final)
+            quantum_selected = [tkr for tkr, wt in quantum_weights.items() if wt > 0]
 
-        # Output the calculated weights
+            if not quantum_selected:
+                warnings.warn("Quantum optimisation selected no assets; returning empty portfolio.")
+                return {}
+
+            quantum_raw_scores = {tkr: chosen_raw_scores[tkr] for tkr in quantum_selected}
+            total_score = sum(quantum_raw_scores.values())
+
+            if total_score == 0:
+                equal_weight = 1 / len(quantum_selected)
+                weights = {tkr: equal_weight for tkr in quantum_selected}
+            else:
+                weights = {tkr: score / total_score for tkr, score in quantum_raw_scores.items()}
+
         print("Calculated Portfolio Weights:")
         for tkr, weight in weights.items():
             print(f"{tkr}: {weight:.4f}")
 
         return weights
-        
+
     except Exception as e:
         warnings.warn(f"Error in optimization process: {e}; returning empty portfolio.")
         return {}
