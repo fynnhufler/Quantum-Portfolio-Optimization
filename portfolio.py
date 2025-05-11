@@ -12,22 +12,23 @@ import pandas as pd
 import matplotlib.pyplot as plt
 import seaborn as sns
 from sklearn.linear_model import LinearRegression
-
-from qiskit_algorithms import VQE
+"""
+from qiskit_algorithms import SamplingVQE, SamplingMinimumEigensolver
 from qiskit_algorithms.optimizers import SPSA
 from qiskit.circuit.library import RealAmplitudes
-from qiskit.primitives import Estimator  # or Sampler for SamplingVQE
+from qiskit_aer.primitives import Estimator as AerEstimator # or Sampler for SamplingVQE
 from qiskit_optimization.algorithms import MinimumEigenOptimizer
 from qiskit_finance.applications.optimization import PortfolioOptimization
 from qiskit_aer import AerSimulator
 from qiskit_optimization import QuadraticProgram
 from qiskit_optimization.algorithms import MinimumEigenOptimizer
 from qiskit_aer.primitives import SamplerV2
+"""
 
 WINDOW_DAYS = 120               # ≈ two calendar months
 CVAR_LEVEL = 0.95              # 95 % one‑sided VaR (historic)
 PER_INDUSTRY = 5               # top N per industry in preselection
-FINAL_MAX = 30                 # cap on final portfolio size
+FINAL_MAX = 6                # cap on final portfolio size
 CORR_THRESHOLD = 0.8           # max |ρ| between selected assets
 
 # -----------------------------------------------------------------------------
@@ -177,19 +178,7 @@ def _preselect(returns: pd.DataFrame, assets_meta: Dict[str, dict], prices: pd.D
             max_dd = _max_drawdown(p)
             trend_r2 = _trend_r2(p)
             downside_vol = _downside_volatility(r)
-            
-            #previous score calculation
-            """
-            # Combined score: higher = better
-            raw_score = (
-                + 0.30 * sharpe
-                - 0.20 * cvar
-                + 0.15 * momentum
-                - 0.10 * abs(max_dd)
-                + 0.15 * trend_r2
-                - 0.10 * downside_vol
-            )
-            """
+ 
             model = load_model()
             #returns the expected return 
             raw_score = model.predict(np.array([[sharpe, cvar, downside_vol, momentum, abs(max_dd), trend_r2]]))
@@ -289,30 +278,51 @@ def quantum_optimise_vqe(returns: pd.DataFrame,
                          candidates: list[str],
                          max_assets: int,
                          risk_aversion: float = 0.5,
-                         bit_precision: int = 4):
+                         bit_precision: int = 2):
+    import numpy as np
+    from qiskit_finance.applications.optimization import PortfolioOptimization
+    from qiskit_optimization.converters import IntegerToBinary, QuadraticProgramToQubo
+    from qiskit_algorithms import SamplingVQE
+    from qiskit_algorithms.optimizers import SPSA
+    from qiskit.circuit.library import RealAmplitudes
+    from qiskit_aer.primitives import Sampler
+
     μ = returns[candidates].mean().values
     Σ = returns[candidates].cov().values
 
-    # 1) Problem in Qiskit‑Finance gießen
     app = PortfolioOptimization(expected_returns=μ,
                                 covariances=Σ,
                                 risk_factor=risk_aversion,
                                 budget=max_assets,
-                                bounds=[(0, 2**bit_precision-1)]*len(candidates))  # diskrete Gewichte
+                                bounds=[(0, 2**bit_precision - 1)] * len(candidates))
+
     qp = app.to_quadratic_program()
+    qp = IntegerToBinary().convert(qp)
+    qp = QuadraticProgramToQubo().convert(qp)
+    operator, offset = qp.to_ising()
 
-    # 2) Variational Solver (Simulator)
-    ansatz = RealAmplitudes(num_qubits=qp.get_num_binary_vars(), reps=2)
-    vqe = VQE(ansatz=ansatz,
-              optimizer=SPSA(maxiter=250),
-              estimator=Estimator())          # oder Sampler() für SamplingVQE
-    meo = MinimumEigenOptimizer(vqe)
+    num_qubits = operator.num_qubits
+    ansatz = RealAmplitudes(num_qubits=num_qubits, reps=2)
+    optimizer = SPSA(maxiter=150)
+    svqe = SamplingVQE(sampler=Sampler(), ansatz=ansatz, optimizer=optimizer)
+    result = svqe.compute_minimum_eigenvalue(operator)
 
-    result = meo.solve(qp)
-    raw_weights = app.interpret(result)       # Diskrete Einheiten (0…2^k‑1)
-    weights = raw_weights / raw_weights.sum() # Normieren auf 1
+    # Bitstring interpretieren
+    bitstring = result.best_measurement["bitstring"]
+    weights = []
+    for i in range(len(candidates)):
+        bits = bitstring[i*bit_precision:(i+1)*bit_precision]
+        weights.append(int(bits, 2))
+    
+    weights = np.array(weights)
+    if weights.sum() == 0:
+        return {}
 
-    return dict(zip(candidates, weights))
+    weights = weights / weights.sum()
+    return {tkr: wt for tkr, wt in zip(candidates, weights) if wt > 0}
+
+
+
 # -----------------------------------------------------------------------------
 # Main optimization function, now calling quantum optimizer if needed
 # -----------------------------------------------------------------------------
@@ -380,12 +390,8 @@ def _optimise(assets: Dict[str, dict], evaluation_date: str | pd.Timestamp, num_
             else:
                 weights = {tkr: score / total_score for tkr, score in quantum_raw_scores.items()}
 
-        print("Calculated Portfolio Weights:")
-        for tkr, weight in weights.items():
-            print(f"{tkr}: {weight:.4f}")
-
         weights = {tkr: wt for tkr, wt in weights.items() if wt > 0}
-        
+
         return weights
 
     except Exception as e:
@@ -418,7 +424,7 @@ def run(input_data: Dict[str, Any], solver_params: Dict[str, Any] | None = None,
     print(f"Evaluating for date: {evaluation_date}")
     
     # Check if the quantum optimizer should be used
-    use_quantum = input_data.get("use_quantum", False)  # Default to False if not specified
+    use_quantum = input_data.get("use_quantum", True)  # Default to False if not specified
     
     try:
         # Calculate weights using the optimization function
