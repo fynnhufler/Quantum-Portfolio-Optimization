@@ -13,6 +13,12 @@ import matplotlib.pyplot as plt
 import seaborn as sns
 from sklearn.linear_model import LinearRegression
 
+from qiskit_algorithms import VQE
+from qiskit_algorithms.optimizers import SPSA
+from qiskit.circuit.library import RealAmplitudes
+from qiskit.primitives import Estimator  # or Sampler for SamplingVQE
+from qiskit_optimization.algorithms import MinimumEigenOptimizer
+from qiskit_finance.applications.optimization import PortfolioOptimization
 from qiskit_aer import AerSimulator
 from qiskit_optimization import QuadraticProgram
 from qiskit_optimization.algorithms import MinimumEigenOptimizer
@@ -171,11 +177,23 @@ def _preselect(returns: pd.DataFrame, assets_meta: Dict[str, dict], prices: pd.D
             max_dd = _max_drawdown(p)
             trend_r2 = _trend_r2(p)
             downside_vol = _downside_volatility(r)
-
-            #Load XGB model and calculate scores
+            
+            #previous score calculation
+            """
+            # Combined score: higher = better
+            raw_score = (
+                + 0.30 * sharpe
+                - 0.20 * cvar
+                + 0.15 * momentum
+                - 0.10 * abs(max_dd)
+                + 0.15 * trend_r2
+                - 0.10 * downside_vol
+            )
+            """
             model = load_model()
+            #returns the expected return 
             raw_score = model.predict(np.array([[sharpe, cvar, downside_vol, momentum, abs(max_dd), trend_r2]]))
-
+            #print("raw_score = ", raw_score)
 
             industry = assets_meta.get(tkr, {}).get("industry", "Unknown")
             scalar_score = float(np.squeeze(raw_score))
@@ -275,7 +293,7 @@ def quantum_optimise_vqe(returns: pd.DataFrame,
     μ = returns[candidates].mean().values
     Σ = returns[candidates].cov().values
 
-
+    # 1) Problem in Qiskit‑Finance gießen
     app = PortfolioOptimization(expected_returns=μ,
                                 covariances=Σ,
                                 risk_factor=risk_aversion,
@@ -283,7 +301,7 @@ def quantum_optimise_vqe(returns: pd.DataFrame,
                                 bounds=[(0, 2**bit_precision-1)]*len(candidates))  # diskrete Gewichte
     qp = app.to_quadratic_program()
 
-    #Variational Solver
+    # 2) Variational Solver (Simulator)
     ansatz = RealAmplitudes(num_qubits=qp.get_num_binary_vars(), reps=2)
     vqe = VQE(ansatz=ansatz,
               optimizer=SPSA(maxiter=250),
@@ -298,7 +316,7 @@ def quantum_optimise_vqe(returns: pd.DataFrame,
 # -----------------------------------------------------------------------------
 # Main optimization function, now calling quantum optimizer if needed
 # -----------------------------------------------------------------------------
-#                                                                                                  
+#                                                                                                  SET TRUE IF IMPLEMENTED
 def _optimise(assets: Dict[str, dict], evaluation_date: str | pd.Timestamp, num_assets_cap: int, use_quantum: bool = True) -> Dict[str, float]:
     try:
         prices = _build_price_df(assets)
@@ -362,6 +380,12 @@ def _optimise(assets: Dict[str, dict], evaluation_date: str | pd.Timestamp, num_
             else:
                 weights = {tkr: score / total_score for tkr, score in quantum_raw_scores.items()}
 
+        print("Calculated Portfolio Weights:")
+        for tkr, weight in weights.items():
+            print(f"{tkr}: {weight:.4f}")
+
+        weights = {tkr: wt for tkr, wt in weights.items() if wt > 0}
+        
         return weights
 
     except Exception as e:
@@ -511,7 +535,6 @@ if __name__ == "__main__":
             # Extract the selected assets and their weights
             for asset, weight in result["selected_assets_weights"].items():
                 print(f"{asset}: {weight:.4f}")
-            print("Sum of weights:", sum([weight for asset, weight in result["selected_assets_weights"].items()]))
                 
     except Exception as e:
         print(f"Error during execution: {e}")
