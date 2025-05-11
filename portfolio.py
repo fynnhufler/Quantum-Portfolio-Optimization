@@ -276,7 +276,7 @@ def quantum_optimise(num_sectors: int = 11) -> Dict[str, float]:
 
 #minimises covariance
 def quantum_optimise(prices: pd.DataFrame, returns: pd.DataFrame, candidates: List[str], max_assets: int) -> Dict[str, float]:
-    """Quantum optimization using proper QAE for portfolio weights based on quantum amplitudes."""
+    #Quantum optimization using proper QAE for portfolio weights based on quantum amplitudes.
     from qiskit import QuantumCircuit, QuantumRegister, ClassicalRegister, Aer
     from qiskit.algorithms import AmplificationProblem, IterativeAmplitudeEstimation
     from qiskit.circuit.library import GroverOperator
