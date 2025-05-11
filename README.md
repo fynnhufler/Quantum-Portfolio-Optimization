@@ -66,13 +66,62 @@ This project implements a comprehensive financial portfolio optimization pipelin
 
 ---
 
-## Quantum Optimization Explained
+## Quantum Selector (VQE-based)
 
-Quantum optimization leverages Quantum Computing to solve the portfolio allocation problem efficiently, particularly suitable for combinatorial optimization tasks. The Variational Quantum Eigensolver (VQE) is used to find an optimal portfolio configuration balancing risk and expected returns:
+This module integrates a quantum algorithm using the Variational Quantum Eigensolver (VQE) to perform **portfolio selection**. Rather than optimizing weights directly, the algorithm performs **binary selection** of assets (include/exclude), subject to a budget constraint. It is particularly well-suited for problems where a discrete set of decisions must be made under risk-return trade-offs.
 
-* **Quantum Formulation**: Portfolio optimization is modeled as a Quadratic Program.
-* **Variational Approach**: A quantum circuit (`RealAmplitudes`) iteratively adjusts parameters to minimize a cost function (combination of portfolio variance and return).
-* **Outcome**: Provides discrete optimized portfolio weights, normalized to form the final portfolio.
+### Introduction
+
+This tutorial shows how to solve the following mean-variance portfolio optimization problem for $n$ assets:
+
+$x^* = \underset{x \in \{0,1\}^n}{\text{argmin}}\left( x^T \Sigma x - q \mu^T x \right) \quad \text{s.t.} \quad \sum_i x_i = B$
+
+where we use the following notation:
+
+* $x$ denotes the vector of binary decision variables, which indicate which assets to pick ($x_i = 1$) and which not to pick ($x_i = 0$),
+* $\mu$ defines the expected returns for the assets,
+* $\Sigma$ specifies the covariances between the assets,
+* $q$ controls the risk appetite of the decision maker,
+* $B$ denotes the budget, i.e. the number of assets to be selected out of $n$.
+
+We assume the following simplifications:
+
+* All assets have the same price (normalized to 1),
+* The full budget $B$ has to be spent, i.e. one has to select exactly $B$ assets.
+
+The equality constraint $\sum_i x_i = B$ is mapped to a penalty term $P(\sum_i x_i - B)^2$, which is scaled by a parameter and subtracted from the objective function. The resulting problem can be mapped to a Hamiltonian whose ground state corresponds to the optimal solution. This notebook shows how to use the Sampling Variational Quantum Eigensolver (SamplingVQE) or the Quantum Approximate Optimization Algorithm (QAOA) from Qiskit Algorithms to find the optimal solution for a given set of parameters.
+
+### How the Selector Works
+
+1. **Input**: The selector receives expected returns $\mu$, covariances $\Sigma$, and a maximum budget (number of assets to include).
+2. **Problem Formulation**: The selection problem is cast as a Quadratic Program (QP) with binary decision variables (0 or 1 for each asset) and a constraint that the total number of selected assets does not exceed the budget.
+3. **Quantum Encoding**: The QP is translated into an Ising Hamiltonian, which is then solved using VQE. The circuit used is a `TwoLocal` ansatz with Ry rotations and CZ entanglement.
+4. **Optimization**: The optimizer (COBYLA) runs in the classical loop, adjusting parameters of the quantum circuit to minimize the expected energy.
+5. **Measurement Interpretation**: The best solution `result.x` is a binary vector indicating which assets are selected (1) or not (0).
+
+### Why This Works
+
+Traditional optimization algorithms often struggle with combinatorial constraints, particularly when the solution space is exponentially large. VQE, by operating in Hilbert space, can represent and explore complex superpositions of solutions and may reach good approximations of global optima using fewer iterations and parameters.
+
+### Quantum Advantage
+
+The potential quantum advantage arises from:
+
+* **Efficient exploration** of high-dimensional solution spaces.
+* **Compact representation** of correlated decision structures via entangled quantum states.
+* **Heuristic performance** on discrete, constrained optimization problems such as the 0/1 Knapsack (which the portfolio selection reduces to).
+
+While current hardware remains limited (noisy and shallow circuits), the hybrid quantum-classical nature of VQE allows for testing and validation on simulators today, with scalability to quantum hardware in the future.
+
+### Output Usage
+
+The quantum selector returns the binary vector `result.x` as `{ticker: 0 or 1}`. These are then passed into the classical pipeline, which applies additional weighting logic (e.g. via predicted returns or risk-adjusted metrics). This separation of selection and weighting plays to the strengths of both quantum and classical optimization:
+
+* Quantum: Good at combinatorial selection under global constraints.
+* Classical: Robust at proportional allocation based on continuous metrics.
+
+Together, they yield a hybrid method that is both expressive and computationally feasible.
+
 
 ---
 
