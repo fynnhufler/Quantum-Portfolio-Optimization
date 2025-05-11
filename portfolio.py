@@ -40,7 +40,6 @@ def _build_price_df(assets: Dict[str, dict]) -> pd.DataFrame:
     
     # Ensure the index is in datetime format
     df.index = pd.to_datetime(df.index)
-    
     return df
 
 def _latest_window(df: pd.DataFrame, evaluation_date: str | pd.Timestamp, n_days: int) -> pd.DataFrame:

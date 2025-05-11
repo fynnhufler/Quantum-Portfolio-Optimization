@@ -15,9 +15,12 @@ from sklearn.metrics import mean_absolute_error
 import numpy as np
 import pandas as pd
 from sklearn.linear_model import LinearRegression
+import joblib
+from xgboost import XGBRegressor
+
 
 CVAR_LEVEL = 0.95
-nr_days = 60
+nr_days = 100
 nr_stocks = 100   
 
 def _sharpe(r: pd.Series) -> float:
@@ -150,7 +153,7 @@ def train_xgboost_model(X_train, y_train):
     X_train_split, X_val_split, y_train_split, y_val_split = train_test_split(X_train, y_train, test_size=0.2, random_state=42)
     
     # Train an XGBoost model
-    model = xgb.XGBRegressor(objective='reg:squarederror', n_estimators=100, learning_rate=0.1)
+    model = XGBRegressor(objective='reg:squarederror', n_estimators=200, learning_rate=0.1)
     model.fit(X_train_split, y_train_split)
     
     # Evaluate the model
@@ -187,6 +190,7 @@ X_train, y_train, returns_matrix = prepare_data(price_matrix)
 
 model = train_xgboost_model(X_train, y_train)
 
+#joblib.dump(model, 'trained_model.joblib')
 
 
 
