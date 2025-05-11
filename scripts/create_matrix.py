@@ -21,7 +21,7 @@ from xgboost import XGBRegressor
 
 CVAR_LEVEL = 0.95
 nr_days = 100
-nr_stocks = 100   
+nr_stocks = 839
 
 def _sharpe(r: pd.Series) -> float:
     if r.std(ddof=0) == 0:
@@ -128,7 +128,7 @@ def load_input_data(filepath: str) -> Dict[str, Any]:
 
 
 
-with open("C:\\Users\\Acer\\OneDrive - ETH Zurich\\Desktop\\Quantum Hackathon 2025\\Quantum-Hackathon-2025\\scripts\\input.json", "r") as f:
+with open("input.json", "r") as f:
     data = json.load(f)  # Load the JSON data from the file
 input_data1 = data["data"] # Get the 'data' section
 assets1 = input_data1.get("assets", {})  # Get the 'assets' section
@@ -149,11 +149,15 @@ def train_xgboost_model(X_train, y_train):
     Returns:
     - model: The trained XGBoost model.
     """
+    # Before model fitting:
+    X_train = np.nan_to_num(X_train, nan=0.0, posinf=0.0, neginf=0.0)
+    y_train = np.nan_to_num(y_train, nan=0.0, posinf=0.0, neginf=0.0)
+
     # Split the data into training and testing sets
     X_train_split, X_val_split, y_train_split, y_val_split = train_test_split(X_train, y_train, test_size=0.2, random_state=42)
     
     # Train an XGBoost model
-    model = XGBRegressor(objective='reg:squarederror', n_estimators=200, learning_rate=0.1)
+    model = XGBRegressor(objective='reg:squarederror', n_estimators=200, learning_rate=0.15)
     model.fit(X_train_split, y_train_split)
     
     # Evaluate the model
@@ -173,7 +177,8 @@ def create_price_matrix_np(assets, num_stocks, num_days):
         stock_data = assets[stock]['history']
         
         # Sample random 60 days of stock prices (if available)
-        sampled_dates = random.sample(list(stock_data.keys()), min(num_days, len(stock_data)))
+        sampled_dates = sorted(random.sample(list(stock_data.keys()), min(num_days, len(stock_data))))
+        #sampled_dates = random.sample(list(stock_data.keys()), min(num_days, len(stock_data)))
         sampled_prices = [stock_data[date] for date in sampled_dates]
         
         # Add the sampled prices as a row in the price matrix
