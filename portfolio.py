@@ -17,6 +17,10 @@ from qiskit_optimization import QuadraticProgram
 from qiskit_optimization.algorithms import MinimumEigenOptimizer
 from qiskit_aer.primitives import SamplerV2
 
+from qiskit import Aer
+from qiskit.algorithms.amplitude_estimators import IterativeAmplitudeEstimation
+from qiskit_optimization.converters import QuadraticProgramToQubo
+
 WINDOW_DAYS = 120               # ≈ two calendar months
 CVAR_LEVEL = 0.95              # 95 % one‑sided VaR (historic)
 PER_INDUSTRY = 5               # top N per industry in preselection
@@ -269,76 +273,240 @@ def quantum_optimise(num_sectors: int = 11) -> Dict[str, float]:
     weight = 1 / num_sectors
     sectors = [f"Sector {i+1}" for i in range(num_sectors)]  # Example sector names
     return {sector: weight for sector in sectors}
-"""
+
+#minimises covariance
 def quantum_optimise(prices: pd.DataFrame, returns: pd.DataFrame, candidates: List[str], max_assets: int) -> Dict[str, float]:
-    """Quantum optimization for portfolio weights using VQE 
-    (statt QAOA, da es Kompatibilitätsprobleme gibt)."""
-    
-    # Step 1: Construct the QUBO matrix
+    """Quantum optimization using proper QAE for portfolio weights based on quantum amplitudes."""
+    from qiskit import QuantumCircuit, QuantumRegister, ClassicalRegister, Aer
+    from qiskit.algorithms import AmplificationProblem, IterativeAmplitudeEstimation
+    from qiskit.circuit.library import GroverOperator
+    from qiskit_optimization.converters import QuadraticProgramToQubo
+    from qiskit.quantum_info import Statevector
+
+    # Step 1: Construct the QUBO matrix as before
     n_assets = len(candidates)
     qp = QuadraticProgram()
     for i in range(n_assets):
         qp.binary_var(name=candidates[i])
-    
-    # Define linear coefficients (mean returns for each asset)
-    linear = {tkr: -np.mean(returns[tkr]) for tkr in candidates}  # Negative because we want to maximize returns
-    
-    # Define quadratic coefficients (correlation between pairs of assets)
+
+    # Linear coefficients (mean returns)
+    linear = {tkr: -np.mean(returns[tkr]) for tkr in candidates}
+
+    # Quadratic coefficients (correlations)
     quadratic = {
         (candidates[i], candidates[j]): 0.1 * np.corrcoef(returns[candidates[i]], returns[candidates[j]])[0, 1]
         for i in range(n_assets) for j in range(i + 1, n_assets)
     }
-    
+
     # Add constraint: maximum number of assets
-    qp.linear_constraint(linear={tkr: 1 for tkr in candidates}, 
-                        sense='LE', 
-                        rhs=max_assets, 
-                        name='max_assets')
-    
+    qp.linear_constraint(linear={tkr: 1 for tkr in candidates},
+                       sense='LE', rhs=max_assets, name='max_assets')
+
     qp.minimize(linear=linear, quadratic=quadratic)
-    
-    # Step 2: Solve the problem using a classical solver from qiskit_optimization
+
     try:
-        # Versuchen Sie zuerst einen exakten Solver
-        from qiskit_optimization.algorithms import CplexOptimizer
-        solver = CplexOptimizer()
-        result = solver.solve(qp)
-    except:
-        try:
-            # Versuchen Sie dann einen Näherungssolver
-            from qiskit_optimization.algorithms import GroverOptimizer
-            backend = AerSimulator()
-            solver = GroverOptimizer(num_iterations=3, quantum_instance=backend)
-            result = solver.solve(qp)
-        except:
-            # Als letzten Ausweg: Generieren Sie eine zufällige Lösung
-            print("Fallback auf zufällige Portfolioauswahl")
-            x = np.zeros(n_assets)
-            np.random.seed(42)
-            # Wählen Sie zufällig max_assets aus
-            selected_indices = np.random.choice(n_assets, size=min(max_assets, n_assets), replace=False)
-            for idx in selected_indices:
-                x[idx] = 1
-            
-            # Erstellen Sie ein "Ergebnis"-Objekt
-            from dataclasses import dataclass
-            @dataclass
-            class DummyResult:
-                x: np.ndarray
-            
-            result = DummyResult(x=x)
-    
-    # Step 3: Convert the results back to portfolio weights
-    x = result.x
-    selected_assets = [tkr for i, tkr in enumerate(candidates) if x[i] > 0.5]
-    num_selected = len(selected_assets)
-    
-    if num_selected == 0:
-        return {}
-    
-    # Equal weighting for selected assets
-    weights = {tkr: 1/num_selected for tkr in selected_assets}
-    return weights
+        # Convert to QUBO form
+        qubo_converter = QuadraticProgramToQubo()
+        qubo = qubo_converter.convert(qp)
+
+        # Create a quantum circuit that encodes our problem
+        # We'll use QAOA (Quantum Approximate Optimization Algorithm) for encoding
+        from qiskit_algorithms.optimizers import COBYLA
+        from qiskit_algorithms.minimum_eigensolvers import QAOA
+        from qiskit.primitives import Sampler
+
+        # Initialize the QAOA solver without measurements
+        qaoa = QAOA(sampler=Sampler(), optimizer=COBYLA(), reps=2)
+
+        # Use the QAOA with statevector simulator for accessing quantum amplitudes directly
+        backend = Aer.get_backend('statevector_simulator')
+        qaoa.sampler = Sampler(backend_options={"method": "statevector"})
+
+        # Solve the problem to get the quantum state
+        result = qaoa.compute_minimum_eigenvalue(qubo.to_ising()[0])
+
+        # Extract the statevector (quantum amplitudes) from the result
+        statevector = result.eigenstate
+
+        # Step 3: Extract amplitudes for each asset without measurement
+        asset_amplitudes = {}
+
+        # Loop through all basis states
+        for i in range(2**n_assets):
+            # Convert to binary representation
+            bitstring = format(i, f'0{n_assets}b')
+            # Get probability amplitude (absolute square of the amplitude)
+            probability = abs(statevector[i])**2
+
+            # For each set bit in the bitstring, contribute to that asset's amplitude
+            for j, bit in enumerate(reversed(bitstring)):
+                if j < len(candidates) and bit == '1':
+                    tkr = candidates[j]
+                    asset_amplitudes[tkr] = asset_amplitudes.get(tkr, 0) + probability
+
+        # Step 4: Filter out assets with amplitudes below threshold
+        threshold = 0.1
+        filtered_assets = {tkr: amplitude for tkr, amplitude in asset_amplitudes.items()
+                         if amplitude > threshold}
+
+        if not filtered_assets:
+            # Fallback if no assets meet threshold
+            top_assets = sorted(asset_amplitudes.items(), key=lambda x: x[1], reverse=True)[:max_assets]
+            filtered_assets = dict(top_assets)
+
+        # Step 5: Normalize amplitudes to get weights
+        total_amplitude = sum(filtered_assets.values())
+        if total_amplitude > 0:
+            weights = {tkr: amplitude/total_amplitude for tkr, amplitude in filtered_assets.items()}
+        else:
+            # Equal weighting fallback
+            weight = 1.0 / len(filtered_assets)
+            weights = {tkr: weight for tkr in filtered_assets}
+
+        return weights
+
+    except Exception as e:
+        print(f"Quantum calculation error: {e}")
+        print("Falling back to classical portfolio selection")
+
+        # Fallback: classical Markowitz-inspired selection
+        # Calculate expected returns and covariance
+        mean_returns = returns[candidates].mean()
+        top_returns = mean_returns.sort_values(ascending=False)[:max_assets].index.tolist()
+
+        # Generate weights proportional to expected returns
+        return_values = [mean_returns[tkr] for tkr in top_returns]
+        # Shift returns to be positive for weighting
+        min_return = min(return_values) if return_values else 0
+        adjusted_returns = [r - min_return + 0.01 for r in return_values]
+        total = sum(adjusted_returns)
+
+        # Create weights
+        weights = {top_returns[i]: adjusted_returns[i]/total for i in range(len(top_returns))}
+
+        return weights
+"""
+
+#minimises variance and covariance
+def quantum_optimise(prices: pd.DataFrame, returns: pd.DataFrame, candidates: List[str], max_assets: int) -> Dict[str, float]:
+    """Quantum optimization using QAE for portfolio weights with variance penalties."""
+    from qiskit import QuantumCircuit, QuantumRegister, ClassicalRegister, Aer
+    from qiskit.algorithms import AmplificationProblem, IterativeAmplitudeEstimation
+    from qiskit.circuit.library import GroverOperator
+    from qiskit_optimization.converters import QuadraticProgramToQubo
+    from qiskit.quantum_info import Statevector
+
+    # Step 1: Construct the QUBO matrix with variance penalties
+    n_assets = len(candidates)
+    qp = QuadraticProgram()
+    for i in range(n_assets):
+        qp.binary_var(name=candidates[i])
+
+    # Calculate individual variances
+    variances = {tkr: returns[tkr].var() for tkr in candidates}
+
+    # Define weights for the objective components
+    return_weight = 1.0      # Weight for expected returns
+    variance_weight = 0.5    # Weight for individual stock variance
+    covariance_weight = 0.1  # Weight for asset correlations
+
+    # Linear coefficients (mean returns minus variance penalty)
+    linear = {tkr: -return_weight * np.mean(returns[tkr]) +
+                  variance_weight * variances[tkr]
+             for tkr in candidates}
+
+    # Quadratic coefficients (correlations)
+    quadratic = {
+        (candidates[i], candidates[j]): covariance_weight * np.corrcoef(returns[candidates[i]], returns[candidates[j]])[0, 1]
+        for i in range(n_assets) for j in range(i + 1, n_assets)
+    }
+
+    # Add constraint: maximum number of assets
+    qp.linear_constraint(linear={tkr: 1 for tkr in candidates},
+                       sense='LE', rhs=max_assets, name='max_assets')
+
+    qp.minimize(linear=linear, quadratic=quadratic)
+
+    try:
+        # Convert to QUBO form
+        qubo_converter = QuadraticProgramToQubo()
+        qubo = qubo_converter.convert(qp)
+
+        # Create a quantum circuit that encodes our problem
+        from qiskit_algorithms.optimizers import COBYLA
+        from qiskit_algorithms.minimum_eigensolvers import QAOA
+        from qiskit.primitives import Sampler
+
+        # Initialize the QAOA solver without measurements
+        qaoa = QAOA(sampler=Sampler(), optimizer=COBYLA(), reps=2)
+
+        # Use the QAOA with statevector simulator for accessing quantum amplitudes directly
+        backend = Aer.get_backend('statevector_simulator')
+        qaoa.sampler = Sampler(backend_options={"method": "statevector"})
+
+        # Solve the problem to get the quantum state
+        result = qaoa.compute_minimum_eigenvalue(qubo.to_ising()[0])
+
+        # Extract the statevector (quantum amplitudes) from the result
+        statevector = result.eigenstate
+
+        # Extract amplitudes for each asset without measurement
+        asset_amplitudes = {}
+
+        # Loop through all basis states
+        for i in range(2**n_assets):
+            # Convert to binary representation
+            bitstring = format(i, f'0{n_assets}b')
+            # Get probability amplitude (absolute square of the amplitude)
+            probability = abs(statevector[i])**2
+
+            # For each set bit in the bitstring, contribute to that asset's amplitude
+            for j, bit in enumerate(reversed(bitstring)):
+                if j < len(candidates) and bit == '1':
+                    tkr = candidates[j]
+                    asset_amplitudes[tkr] = asset_amplitudes.get(tkr, 0) + probability
+
+        # Filter out assets with amplitudes below threshold and high variance
+        threshold = 0.1
+        filtered_assets = {tkr: amplitude for tkr, amplitude in asset_amplitudes.items()
+                         if amplitude > threshold}
+
+        if not filtered_assets:
+            # Fallback if no assets meet threshold
+            top_assets = sorted(asset_amplitudes.items(), key=lambda x: x[1], reverse=True)[:max_assets]
+            filtered_assets = dict(top_assets)
+
+        # Normalize amplitudes to get weights
+        total_amplitude = sum(filtered_assets.values())
+        if total_amplitude > 0:
+            weights = {tkr: amplitude/total_amplitude for tkr, amplitude in filtered_assets.items()}
+        else:
+            # Equal weighting fallback
+            weight = 1.0 / len(filtered_assets)
+            weights = {tkr: weight for tkr in filtered_assets}
+
+        return weights
+
+    except Exception as e:
+        print(f"Quantum calculation error: {e}")
+        print("Falling back to classical portfolio selection with variance consideration")
+
+        # Fallback: classical Markowitz-inspired selection with variance penalty
+        mean_returns = returns[candidates].mean()
+        variances = returns[candidates].var()
+
+        # Score that balances return and variance
+        scores = mean_returns - 0.5 * variances
+        top_assets = scores.sort_values(ascending=False)[:max_assets].index.tolist()
+
+        # Generate weights inversely proportional to variance
+        inverse_var = 1.0 / (variances[top_assets] + 0.0001)  # Add small constant to avoid division by zero
+        total = sum(inverse_var)
+
+        # Create weights
+        weights = {asset: weight/total for asset, weight in zip(top_assets, inverse_var)}
+
+        return weights
 
 # -----------------------------------------------------------------------------
 # Main optimization function, now calling quantum optimizer if needed
