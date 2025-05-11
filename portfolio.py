@@ -24,11 +24,23 @@ from qiskit_optimization import QuadraticProgram
 from qiskit_optimization.algorithms import MinimumEigenOptimizer
 from qiskit_aer.primitives import SamplerV2
 """
+from qiskit.circuit.library import TwoLocal
+from qiskit.result import QuasiDistribution
+from qiskit.primitives import Sampler
+from qiskit_algorithms import NumPyMinimumEigensolver, QAOA, SamplingVQE
+from qiskit_algorithms.optimizers import COBYLA
+from qiskit_finance.applications.optimization import PortfolioOptimization
+from qiskit_finance.data_providers import RandomDataProvider
+from qiskit_optimization.algorithms import MinimumEigenOptimizer
+import numpy as np
+import matplotlib.pyplot as plt
+import datetime
+
 
 WINDOW_DAYS = 120               # ≈ two calendar months
 CVAR_LEVEL = 0.95              # 95 % one‑sided VaR (historic)
 PER_INDUSTRY = 5               # top N per industry in preselection
-FINAL_MAX = 6                # cap on final portfolio size
+FINAL_MAX = 10                # cap on final portfolio size
 CORR_THRESHOLD = 0.8           # max |ρ| between selected assets
 
 # -----------------------------------------------------------------------------
@@ -278,7 +290,8 @@ def quantum_optimise_vqe(returns: pd.DataFrame,
                          candidates: list[str],
                          max_assets: int,
                          risk_aversion: float = 0.5,
-                         bit_precision: int = 2):
+                         bit_precision: int = 3):
+    """"
     import numpy as np
     from qiskit_finance.applications.optimization import PortfolioOptimization
     from qiskit_optimization.converters import IntegerToBinary, QuadraticProgramToQubo
@@ -286,10 +299,31 @@ def quantum_optimise_vqe(returns: pd.DataFrame,
     from qiskit_algorithms.optimizers import SPSA
     from qiskit.circuit.library import RealAmplitudes
     from qiskit_aer.primitives import Sampler
-
+    """
     μ = returns[candidates].mean().values
     Σ = returns[candidates].cov().values
+    num_assets = len(μ)
 
+    q = 0.5
+    budget = 5
+
+    portfolio = PortfolioOptimization(
+        expected_returns=μ, covariances=Σ, risk_factor=q, budget=budget
+    )
+    qp = portfolio.to_quadratic_program()
+
+    from qiskit_algorithms.utils import algorithm_globals
+
+    algorithm_globals.random_seed = 1234
+
+    cobyla = COBYLA()
+    cobyla.set_options(maxiter=500)
+    ry = TwoLocal(num_assets, "ry", "cz", reps=3, entanglement="full")
+    svqe_mes = SamplingVQE(sampler=Sampler(), ansatz=ry, optimizer=cobyla)
+    svqe = MinimumEigenOptimizer(svqe_mes)
+    result = svqe.solve(qp)
+    print(result.x)
+    """
     app = PortfolioOptimization(expected_returns=μ,
                                 covariances=Σ,
                                 risk_factor=risk_aversion,
@@ -317,9 +351,8 @@ def quantum_optimise_vqe(returns: pd.DataFrame,
     weights = np.array(weights)
     if weights.sum() == 0:
         return {}
-
-    weights = weights / weights.sum()
-    return {tkr: wt for tkr, wt in zip(candidates, weights) if wt > 0}
+    """
+    return dict(zip(candidates, result.x))
 
 
 
