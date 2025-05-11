@@ -166,14 +166,8 @@ def _preselect(returns: pd.DataFrame, assets_meta: Dict[str, dict], prices: pd.D
             downside_vol = _downside_volatility(r)
 
             # Combined score: higher = better
-            raw_score = (
-                + 0.30 * sharpe
-                - 0.20 * cvar
-                + 0.15 * momentum
-                - 0.10 * abs(max_dd)
-                + 0.15 * trend_r2
-                - 0.10 * downside_vol
-            )
+            
+            raw_score = model.predict(np.array([[sharpe, cvar, downside_vol, momentum, abs(max_dd), trend_r2]]))
 
             industry = assets_meta.get(tkr, {}).get("industry", "Unknown")
             raw_scores[tkr] = raw_score
