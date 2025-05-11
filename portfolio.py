@@ -17,7 +17,7 @@ from qiskit_optimization import QuadraticProgram
 from qiskit_optimization.algorithms import MinimumEigenOptimizer
 from qiskit_aer.primitives import SamplerV2
 
-from qiskit import Aer
+from qiskit_aer import Aer
 from qiskit.algorithms.amplitude_estimators import IterativeAmplitudeEstimation
 from qiskit_optimization.converters import QuadraticProgramToQubo
 
@@ -390,7 +390,7 @@ def quantum_optimise(prices: pd.DataFrame, returns: pd.DataFrame, candidates: Li
 #minimises variance and covariance
 def quantum_optimise(prices: pd.DataFrame, returns: pd.DataFrame, candidates: List[str], max_assets: int) -> Dict[str, float]:
     """Quantum optimization using QAE for portfolio weights with variance penalties."""
-    from qiskit import QuantumCircuit, QuantumRegister, ClassicalRegister, Aer
+    from qiskit import QuantumCircuit, QuantumRegister, ClassicalRegister
     from qiskit.algorithms import AmplificationProblem, IterativeAmplitudeEstimation
     from qiskit.circuit.library import GroverOperator
     from qiskit_optimization.converters import QuadraticProgramToQubo
