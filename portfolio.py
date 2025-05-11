@@ -171,21 +171,11 @@ def _preselect(returns: pd.DataFrame, assets_meta: Dict[str, dict], prices: pd.D
             max_dd = _max_drawdown(p)
             trend_r2 = _trend_r2(p)
             downside_vol = _downside_volatility(r)
-            """
-            # Combined score: higher = better
-            raw_score = (
-                + 0.30 * sharpe
-                - 0.20 * cvar
-                + 0.15 * momentum
-                - 0.10 * abs(max_dd)
-                + 0.15 * trend_r2
-                - 0.10 * downside_vol
-            )
-            """
+
+            #Load XGB model and calculate scores
             model = load_model()
-            #returns the expected return 
             raw_score = model.predict(np.array([[sharpe, cvar, downside_vol, momentum, abs(max_dd), trend_r2]]))
-            print("raw_score = ", raw_score)
+
 
             industry = assets_meta.get(tkr, {}).get("industry", "Unknown")
             scalar_score = float(np.squeeze(raw_score))
@@ -276,85 +266,7 @@ def _diversified_pick(returns: pd.DataFrame, candidates: List[str], max_assets: 
 # -----------------------------------------------------------------------------
 # Quantum Weight Model
 # -----------------------------------------------------------------------------
-#TO BE REPLACED
-"""
-def quantum_optimise(num_sectors: int = 11) -> Dict[str, float]:
-    #A simple placeholder for a quantum optimizer that returns equal weights for each sector.
-    weight = 1 / num_sectors
-    sectors = [f"Sector {i+1}" for i in range(num_sectors)]  # Example sector names
-    return {sector: weight for sector in sectors}
-"""
-"""
-def quantum_optimise(prices: pd.DataFrame, returns: pd.DataFrame, candidates: List[str], max_assets: int) -> Dict[str, float]:
-    #Quantum optimization for portfolio weights using VQE 
-    #(statt QAOA, da es Kompatibilitätsprobleme gibt).
-    
-    # Step 1: Construct the QUBO matrix
-    n_assets = len(candidates)
-    qp = QuadraticProgram()
-    for i in range(n_assets):
-        qp.binary_var(name=candidates[i])
-    
-    # Define linear coefficients (mean returns for each asset)
-    linear = {tkr: -np.mean(returns[tkr]) for tkr in candidates}  # Negative because we want to maximize returns
-    
-    # Define quadratic coefficients (correlation between pairs of assets)
-    quadratic = {
-        (candidates[i], candidates[j]): 0.1 * np.corrcoef(returns[candidates[i]], returns[candidates[j]])[0, 1]
-        for i in range(n_assets) for j in range(i + 1, n_assets)
-    }
-    
-    # Add constraint: maximum number of assets
-    qp.linear_constraint(linear={tkr: 1 for tkr in candidates}, 
-                        sense='LE', 
-                        rhs=max_assets, 
-                        name='max_assets')
-    
-    qp.minimize(linear=linear, quadratic=quadratic)
-    
-    # Step 2: Solve the problem using a classical solver from qiskit_optimization
-    try:
-        # Versuchen Sie zuerst einen exakten Solver
-        from qiskit_optimization.algorithms import CplexOptimizer
-        solver = CplexOptimizer()
-        result = solver.solve(qp)
-    except:
-        try:
-            # Versuchen Sie dann einen Näherungssolver
-            from qiskit_optimization.algorithms import GroverOptimizer
-            backend = AerSimulator()
-            solver = GroverOptimizer(num_iterations=3, quantum_instance=backend)
-            result = solver.solve(qp)
-        except:
-            # Als letzten Ausweg: Generieren Sie eine zufällige Lösung
-            print("Fallback auf zufällige Portfolioauswahl")
-            x = np.zeros(n_assets)
-            np.random.seed(42)
-            # Wählen Sie zufällig max_assets aus
-            selected_indices = np.random.choice(n_assets, size=min(max_assets, n_assets), replace=False)
-            for idx in selected_indices:
-                x[idx] = 1
-            
-            # Erstellen Sie ein "Ergebnis"-Objekt
-            from dataclasses import dataclass
-            @dataclass
-            class DummyResult:
-                x: np.ndarray
-            
-            result = DummyResult(x=x)
-    
-    # Step 3: Convert the results back to portfolio weights
-    x = result.x
-    selected_assets = [tkr for i, tkr in enumerate(candidates) if x[i] > 0.5]
-    num_selected = len(selected_assets)
-    
-    if num_selected == 0:
-        return {}
-    
-    # Equal weighting for selected assets
-    weights = {tkr: 1/num_selected for tkr in selected_assets}
-    return weights
-"""
+
 def quantum_optimise_vqe(returns: pd.DataFrame,
                          candidates: list[str],
                          max_assets: int,
@@ -363,7 +275,7 @@ def quantum_optimise_vqe(returns: pd.DataFrame,
     μ = returns[candidates].mean().values
     Σ = returns[candidates].cov().values
 
-    # 1) Problem in Qiskit‑Finance gießen
+
     app = PortfolioOptimization(expected_returns=μ,
                                 covariances=Σ,
                                 risk_factor=risk_aversion,
@@ -371,7 +283,7 @@ def quantum_optimise_vqe(returns: pd.DataFrame,
                                 bounds=[(0, 2**bit_precision-1)]*len(candidates))  # diskrete Gewichte
     qp = app.to_quadratic_program()
 
-    # 2) Variational Solver (Simulator)
+    #Variational Solver
     ansatz = RealAmplitudes(num_qubits=qp.get_num_binary_vars(), reps=2)
     vqe = VQE(ansatz=ansatz,
               optimizer=SPSA(maxiter=250),
@@ -386,7 +298,7 @@ def quantum_optimise_vqe(returns: pd.DataFrame,
 # -----------------------------------------------------------------------------
 # Main optimization function, now calling quantum optimizer if needed
 # -----------------------------------------------------------------------------
-#                                                                                                  SET TRUE IF IMPLEMENTED
+#                                                                                                  
 def _optimise(assets: Dict[str, dict], evaluation_date: str | pd.Timestamp, num_assets_cap: int, use_quantum: bool = True) -> Dict[str, float]:
     try:
         prices = _build_price_df(assets)
@@ -449,10 +361,6 @@ def _optimise(assets: Dict[str, dict], evaluation_date: str | pd.Timestamp, num_
                 weights = {tkr: equal_weight for tkr in quantum_selected}
             else:
                 weights = {tkr: score / total_score for tkr, score in quantum_raw_scores.items()}
-
-        print("Calculated Portfolio Weights:")
-        for tkr, weight in weights.items():
-            print(f"{tkr}: {weight:.4f}")
 
         return weights
 
@@ -603,6 +511,7 @@ if __name__ == "__main__":
             # Extract the selected assets and their weights
             for asset, weight in result["selected_assets_weights"].items():
                 print(f"{asset}: {weight:.4f}")
+            print("Sum of weights:", sum([weight for asset, weight in result["selected_assets_weights"].items()]))
                 
     except Exception as e:
         print(f"Error during execution: {e}")

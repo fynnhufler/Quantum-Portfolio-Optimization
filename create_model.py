@@ -110,16 +110,6 @@ def prepare_data(price_matrix):
     return X_train, y_test, returns_matrix
 
 
-def _build_price_df(assets: Dict[str, dict]) -> pd.DataFrame:
-    """Convert nested price dicts → DataFrame (index=date, columns=ticker)."""
-    series: List[pd.Series] = [pd.Series(info["history"], name=tkr) for tkr, info in assets.items()]
-    df = pd.concat(series, axis=1).sort_index().astype(float)
-    
-    # Ensure the index is in datetime format
-    df.index = pd.to_datetime(df.index)
-    
-    return df
-
 def load_input_data(filepath: str) -> Dict[str, Any]:
     """Load input data from JSON file."""
     with open(filepath, "r", encoding="utf-8") as f:
