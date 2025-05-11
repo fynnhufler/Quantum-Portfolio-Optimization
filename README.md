@@ -50,7 +50,7 @@ This project implements a comprehensive financial portfolio optimization pipelin
   * Limits correlation between selected assets (threshold: 0.8).
   * Ensures balanced industry representation.
 
-* **Quantum Optimization (Optional)**:
+* **Quantum Optimization**:
 
   * Implements Quantum Portfolio Optimization using VQE, optimizing weights under constraints of risk-aversion and maximum portfolio size.
   * Uses discrete binary representations for asset weights (controlled by bit precision).
