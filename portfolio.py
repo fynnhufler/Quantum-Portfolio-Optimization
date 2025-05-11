@@ -492,7 +492,7 @@ if __name__ == "__main__":
         with open("input.json", "r") as f:
             data = json.load(f)
             input_data = data["data"]
-            
+
             # Set evaluation_date for testing purposes (if not already set)
             if "from" in input_data:
                 input_data["evaluation_date"] = input_data["from"]
@@ -507,6 +507,8 @@ if __name__ == "__main__":
             # Extract the selected assets and their weights
             for asset, weight in result["selected_assets_weights"].items():
                 print(f"{asset}: {weight:.4f}")
+
+            
                 
     except Exception as e:
         print(f"Error during execution: {e}")
