@@ -190,7 +190,7 @@ X_train, y_train, returns_matrix = prepare_data(price_matrix)
 
 model = train_xgboost_model(X_train, y_train)
 
-#joblib.dump(model, 'trained_model.joblib')
+joblib.dump(model, 'trained_model.joblib')
 
 
 
