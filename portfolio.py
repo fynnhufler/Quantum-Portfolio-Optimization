@@ -37,7 +37,7 @@ import matplotlib.pyplot as plt
 import datetime
 
 
-WINDOW_DAYS = 120               # ≈ two calendar months
+WINDOW_DAYS = 100               # ≈ two calendar months
 CVAR_LEVEL = 0.95              # 95 % one‑sided VaR (historic)
 PER_INDUSTRY = 5               # top N per industry in preselection
 FINAL_MAX = 10                # cap on final portfolio size
@@ -485,73 +485,6 @@ def run(input_data: Dict[str, Any], solver_params: Dict[str, Any] | None = None,
             "selected_assets_weights": {},
             "num_selected_assets": 0,
         }
-
-import seaborn as sns
-
-def plot_selected_assets(prices: pd.DataFrame, returns: pd.DataFrame, selected_assets: List[str]):
-    """Plot various visualizations for selected assets."""
-    
-    # 1. Price History of Selected Stocks
-    plt.figure(figsize=(10, 6))
-    for tkr in selected_assets:
-        if tkr in prices.columns:
-            plt.plot(prices[tkr], label=tkr)
-    plt.title("Price History of Selected Stocks")
-    plt.xlabel("Date")
-    plt.ylabel("Price")
-    plt.legend()
-    plt.grid(True)
-    plt.show()
-
-    # 2. Daily Returns Distribution for Selected Assets
-    plt.figure(figsize=(10, 6))
-    for tkr in selected_assets:
-        if tkr in returns.columns:
-            sns.histplot(returns[tkr], kde=True, label=tkr, element="step", stat="density")
-    plt.title("Daily Returns Distribution for Selected Stocks")
-    plt.xlabel("Daily Return")
-    plt.ylabel("Density")
-    plt.legend()
-    plt.grid(True)
-    plt.show()
-
-    # 3. Correlation Heatmap of Selected Assets
-    corr = returns[selected_assets].corr()
-    plt.figure(figsize=(12, 8))
-    sns.heatmap(corr, annot=True, cmap="coolwarm", vmin=-1, vmax=1)
-    plt.title("Correlation Heatmap of Selected Stocks")
-    plt.show()
-
-    # 4. Cumulative Return Comparison of Selected Assets
-    plt.figure(figsize=(10, 6))
-    for tkr in selected_assets:
-        if tkr in prices.columns:
-            cumulative_return = (prices[tkr] / prices[tkr].iloc[0]) - 1
-            plt.plot(cumulative_return, label=tkr)
-    plt.title("Cumulative Return Comparison")
-    plt.xlabel("Date")
-    plt.ylabel("Cumulative Return")
-    plt.legend()
-    plt.grid(True)
-    plt.show()
-
-    # 5. Momentum vs Sharpe Ratio Plot
-    momentum_values = []
-    sharpe_ratios = []
-    for tkr in selected_assets:
-        if tkr in prices.columns:
-            momentum_values.append(_momentum(prices[tkr]))
-            sharpe_ratios.append(_sharpe(returns[tkr]))
-    
-    plt.figure(figsize=(10, 6))
-    plt.scatter(momentum_values, sharpe_ratios, label="Stocks", c="blue")
-    plt.title("Momentum vs Sharpe Ratio for Selected Stocks")
-    plt.xlabel("Momentum (20-day)")
-    plt.ylabel("Sharpe Ratio")
-    plt.grid(True)
-    plt.show()
-
-
 
 if __name__ == "__main__":
     try:
