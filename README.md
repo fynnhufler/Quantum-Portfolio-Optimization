@@ -8,14 +8,14 @@ This project implements a comprehensive financial portfolio optimization pipelin
 
 ## Project Structure
 
-* `create_model.py`: Preprocesses financial data, computes financial metrics, trains an XGBoost model, and saves the trained model for later use.
+* `model_training.py`: Preprocesses financial data, computes financial metrics, trains an XGBoost model, and saves the trained model for later use.
 * `portfolio.py`: Loads financial data, selects and evaluates stocks based on trained models and diversification strategies, and optionally employs quantum optimization to finalize the portfolio.
 
 ---
 
 ## Pipeline Description
 
-### 1. Data Preparation (`create_model.py`)
+### 1. Data Preparation (`model_training.py`)
 
 * **Loading Data**: Historical price data is loaded from `input.json`.
 
