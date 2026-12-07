@@ -1,3 +1,9 @@
+# Copyright 2025 Fynn Hufler and contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# Portions adapted from the Qiskit Finance portfolio optimization tutorial,
+# Copyright 2017 IBM and its contributors, Apache-2.0 (see NOTICE).
+
 from __future__ import annotations  # For forward compatibility with type hints
 from typing import Dict, Any, List
 from collections import defaultdict
@@ -24,6 +30,9 @@ from qiskit_optimization import QuadraticProgram
 from qiskit_optimization.algorithms import MinimumEigenOptimizer
 from qiskit_aer.primitives import SamplerV2
 """
+# Imports below adapted from the Qiskit Finance portfolio optimization tutorial
+# (Copyright 2017 IBM and its contributors, Apache-2.0). Modified: Sampler is
+# imported from qiskit.primitives instead of qiskit_aer.primitives.
 from qiskit.circuit.library import TwoLocal
 from qiskit.result import QuasiDistribution
 from qiskit.primitives import Sampler
@@ -304,6 +313,10 @@ def quantum_optimise_vqe(returns: pd.DataFrame,
     Σ = returns[candidates].cov().values
     num_assets = len(μ)
 
+    # The PortfolioOptimization + SamplingVQE setup below is adapted from the
+    # Qiskit Finance portfolio optimization tutorial
+    # (Copyright 2017 IBM and its contributors, Apache-2.0). Modified: inputs
+    # come from this project's preselected assets and the budget is fixed at 5.
     q = 0.5
     budget = 5
 

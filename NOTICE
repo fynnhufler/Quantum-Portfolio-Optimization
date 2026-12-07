@@ -1,0 +1,46 @@
+Quantum-Portfolio-Optimization
+Copyright 2025 Fynn Hufler and contributors
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Contributors: Fynn Hufler, Vitus Getzinger.
+
+Originally developed as a team submission to the QCentroid Portfolio
+Optimization Challenge at the ETH Quantum Hackathon 2025.
+
+-------------------------------------------------------------------------------
+Third-party material
+-------------------------------------------------------------------------------
+
+1. Qiskit Finance – Portfolio Optimization tutorial
+   https://github.com/qiskit-community/qiskit-finance
+   (docs/tutorials/01_portfolio_optimization.ipynb)
+   Copyright 2017 IBM and its contributors.
+   Licensed under the Apache License, Version 2.0.
+
+   Adapted portions:
+   - portfolio.py: the Qiskit / Qiskit Finance import block and the
+     PortfolioOptimization + SamplingVQE setup in quantum_optimise_vqe()
+     (risk factor, random seed, COBYLA options, TwoLocal ansatz,
+     MinimumEigenOptimizer). Modified: Sampler is imported from
+     qiskit.primitives, and the budget and inputs come from this project's
+     asset selection.
+   - README.md: the "Introduction" text in the "Quantum Selector" section
+     is adapted from the tutorial's introduction.
+
+2. QCentroid challenge template (ETH Quantum Hackathon 2025)
+   The run() entry-point interface, the main.py / app.py harness and the
+   pattern for building the price DataFrame from asset histories follow
+   the template provided by the challenge organisers.
+
+-------------------------------------------------------------------------------
+Not covered by this licence
+-------------------------------------------------------------------------------
+
+- input.json: historical prices, company and sustainability data supplied by
+  the challenge organisers, collected from Yahoo Finance via yfinance. It is
+  subject to its providers' terms, not to the Apache License.
+- trained_model.joblib: a model trained on input.json; treat it as subject to
+  the same data terms.
+- Third-party dependencies listed in requirements.txt remain under their own
+  licences.

@@ -76,6 +76,8 @@ This module integrates a quantum algorithm using the Variational Quantum Eigenso
 
 ### Introduction
 
+*The text in this section is adapted from the [Qiskit Finance portfolio optimization tutorial](https://qiskit-community.github.io/qiskit-finance/tutorials/01_portfolio_optimization.html) (Copyright 2017 IBM and its contributors, Apache-2.0).*
+
 This tutorial shows how to solve the following mean-variance portfolio optimization problem for $n$ assets:
 
 $x^* = \underset{x \in \{0,1\}^n}{\text{argmin}}\left( x^T \Sigma x - q \mu^T x \right) \quad \text{s.t.} \quad \sum_i x_i = B$
@@ -215,6 +217,12 @@ wheel==0.45.1
 xgboost==3.0.0
 yfinance==0.2.59
 ```
+
+---
+
+## License
+
+This project is licensed under the [Apache License 2.0](LICENSE). See [NOTICE](NOTICE) for third-party attributions. The financial data (`input.json`) and the model trained on it (`trained_model.joblib`) are not covered by this licence.
 
 ---
 
