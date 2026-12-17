@@ -172,3 +172,7 @@ cython_debug/
 
 # PyPI configuration file
 .pypirc
+
+# Financial data and derived model (not redistributable; see README)
+input.json
+trained_model.joblib

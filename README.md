@@ -147,8 +147,8 @@ Together, they yield a hybrid method that is both expressive and computationally
 
 ## Usage Instructions
 
-* Ensure input data (`input.json`) is formatted correctly.
-* Run `create_model.py` first to generate the predictive model.
+* The financial data (`input.json`) and the trained model (`trained_model.joblib`) are not included in this repository, because the data comes from Yahoo Finance and can't be redistributed. To run the code, build your own `input.json` with [yfinance](https://github.com/ranaroussi/yfinance) in the format `{"data": {"from": ..., "to": ..., "num_assets": ..., "assets": {TICKER: {"industry": ..., "history": {DATE: CLOSE_PRICE, ...}, ...}}}}` and place it in the project root.
+* Run `model_training.py` first to generate the predictive model (`trained_model.joblib`).
 * Execute `portfolio.py` to generate the optimized asset portfolio.
 * Enable or disable quantum optimization by adjusting the `use_quantum` flag in the input data.
 
@@ -222,7 +222,7 @@ yfinance==0.2.59
 
 ## License
 
-This project is licensed under the [Apache License 2.0](LICENSE). See [NOTICE](NOTICE) for third-party attributions. The financial data (`input.json`) and the model trained on it (`trained_model.joblib`) are not covered by this licence.
+This project is licensed under the [Apache License 2.0](LICENSE). See [NOTICE](NOTICE) for third-party attributions. The financial data (`input.json`) and the model trained on it (`trained_model.joblib`) are not distributed with this repository and are not covered by this licence.
 
 ---
 

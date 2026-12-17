@@ -39,8 +39,9 @@ Not covered by this licence
 
 - input.json: historical prices, company and sustainability data supplied by
   the challenge organisers, collected from Yahoo Finance via yfinance. It is
-  subject to its providers' terms, not to the Apache License.
+  subject to its providers' terms, not to the Apache License, and is no
+  longer distributed with this repository.
 - trained_model.joblib: a model trained on input.json; treat it as subject to
-  the same data terms.
+  the same data terms. It is no longer distributed with this repository.
 - Third-party dependencies listed in requirements.txt remain under their own
   licences.
